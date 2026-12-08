@@ -1,0 +1,199 @@
+---
+title: "Riccardo_Falcioni_8820791"
+author: "Riccardo Falcioni"
+format:
+  html:
+    embed-resources: true
+---
+
+## Setup
+
+```{r}
+#| message: false
+library(tidyverse)
+library(dplyr)
+
+ess <- readRDS(here::here("ess_small_5.1.rds"))
+
+#country names instead of codes
+ess <- ess |>
+  mutate(country = case_match(as.character(cntry),
+                              "HU" ~ "Hungary",
+                              "IT" ~ "Italy",
+                              "NL" ~ "Netherlands"))
+
+country_colors <- c("Hungary" = "#257de0",
+                    "Italy" = "#f47230",
+                    "Netherlands" = "#00b894")
+```
+
+## Trust per generation, all countries in one plot
+
+Same categories as the generation plots, but with the three countries next to each other.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4.5
+trust_colors <- c("Low (0-3)" = "#ec4647",
+                  "Medium (4-7)" = "#c8c8c8",
+                  "High (8-10)" = "#257de0")
+
+#% of people per trust category, per country and generation
+gen_trust_cntry <- ess |>
+  filter(!is.na(trust_cat)) |>
+  count(country, gen, trust_cat) |>
+  group_by(country, gen) |>
+  mutate(pct = n / sum(n) * 100) |>
+  ungroup()
+
+#one plot with a panel per country
+p1 <- gen_trust_cntry |>
+  ggplot(aes(x = pct, y = gen, fill = trust_cat)) +
+  geom_col(position = position_stack(reverse = TRUE)) +
+  geom_text(aes(label = ifelse(pct >= 6, round(pct), "")),
+            position = position_stack(vjust = 0.5, reverse = TRUE), size = 3) +
+  facet_wrap(~ country) +
+  scale_fill_manual(values = trust_colors) +
+  scale_y_discrete(limits = rev) +
+  labs(title = "Trust in politicians by generation and country",
+       x = "Percentage", y = "Generation", fill = "Trust") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+ggsave(here::here("trust_by_generation_all_countries.png"), p1, width = 10, height = 4.5, bg = "white")
+p1
+```
+
+## Mean trust per generation by country
+
+Pooled over the countries there is almost no difference between generations but Hungary goes down for younger generations and the Netherlands goes up. The dashed line is all countries together. Error bars are 95% confidence intervals.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+#mean trust per generation and country, with 95% confidence interval
+gen_mean_cntry <- ess |>
+  filter(!is.na(trstplt)) |>
+  group_by(country, gen) |>
+  summarise(mean_trstplt = mean(trstplt),
+            n = n(),
+            se = sd(trstplt) / sqrt(n),
+            .groups = "drop") |>
+  mutate(lower = mean_trstplt - 1.96 * se,
+         upper = mean_trstplt + 1.96 * se)
+
+#mean trust per generation for all countries together
+gen_mean_all <- ess |>
+  filter(!is.na(trstplt)) |>
+  group_by(gen) |>
+  summarise(mean_trstplt = mean(trstplt), n = n())
+
+gen_mean_cntry |> print(n = Inf)
+
+p2 <- gen_mean_cntry |>
+  ggplot(aes(x = gen, y = mean_trstplt, colour = country, group = country)) +
+  geom_line(data = gen_mean_all, aes(x = gen, y = mean_trstplt, group = 1),
+            inherit.aes = FALSE, linetype = "dashed", colour = "grey40") +
+  geom_line(linewidth = 1) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.1) +
+  geom_point(size = 2.5) +
+  scale_colour_manual(values = country_colors) +
+  labs(title = "Mean trust in politicians by generation",
+       subtitle = "Dashed line: all countries together",
+       x = "Generation", y = "Mean trust in politicians (0-10)", colour = "Country") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+ggsave(here::here("mean_trust_by_generation.png"), p2, width = 9, height = 5, bg = "white")
+p2
+```
+
+## Trust in people and trust in politicians
+
+Mean trust in politicians for every score of generalised trust (ppltrst). Bigger points mean more respondents, the band is the 95% confidence interval.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+#mean trust in politicians per score of trust in people
+ppl_mean_cntry <- ess |>
+  filter(!is.na(trstplt), !is.na(ppltrst)) |>
+  group_by(country, ppltrst) |>
+  summarise(mean_trstplt = mean(trstplt),
+            n = n(),
+            se = sd(trstplt) / sqrt(n),
+            .groups = "drop") |>
+  mutate(lower = mean_trstplt - 1.96 * se,
+         upper = mean_trstplt + 1.96 * se)
+
+ppl_mean_cntry |>
+  select(country, ppltrst, n) |>
+  pivot_wider(names_from = country, values_from = n)
+
+p3 <- ppl_mean_cntry |>
+  ggplot(aes(x = ppltrst, y = mean_trstplt, colour = country)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper, fill = country),
+              alpha = 0.12, colour = NA, show.legend = FALSE) +
+  geom_line(linewidth = 1) +
+  geom_point(aes(size = n)) +
+  scale_colour_manual(values = country_colors) +
+  scale_fill_manual(values = country_colors) +
+  scale_x_continuous(breaks = 0:10) +
+  scale_y_continuous(limits = c(0, 10), breaks = seq(0, 10, 2)) +
+  labs(title = "Trust in people and trust in politicians",
+       x = "Trust in people (0 = can't be too careful, 10 = most people can be trusted)",
+       y = "Mean trust in politicians (0-10)", colour = "Country", size = "Respondents") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+ggsave(here::here("trust_people_vs_politicians.png"), p3, width = 9, height = 5, bg = "white")
+p3
+```
+
+## Education level
+
+Education level (edulvlb) grouped into four levels.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+#categorize education in four levels
+edu_levels <- c("Lower secondary or less", "Upper/post-secondary",
+                "Short tertiary/bachelor", "Master/doctorate")
+
+ess <- ess |>
+  mutate(edu4 = case_when(edulvlb %in% c(0, 113, 129, 212, 213, 221, 222, 223) ~ "Lower secondary or less",
+                          edulvlb %in% c(229, 311, 312, 313, 321, 322, 323,
+                                         412, 413, 421, 422, 423) ~ "Upper/post-secondary",
+                          edulvlb %in% c(510, 520, 610, 620) ~ "Short tertiary/bachelor",
+                          edulvlb %in% c(710, 720, 800) ~ "Master/doctorate"),
+         edu4 = factor(edu4, levels = edu_levels, ordered = TRUE))
+
+#mean trust per education level and country
+edu_mean_cntry <- ess |>
+  filter(!is.na(trstplt), !is.na(edu4)) |>
+  group_by(country, edu4) |>
+  summarise(mean_trstplt = mean(trstplt),
+            n = n(),
+            se = sd(trstplt) / sqrt(n),
+            .groups = "drop") |>
+  mutate(lower = mean_trstplt - 1.96 * se,
+         upper = mean_trstplt + 1.96 * se)
+
+edu_mean_cntry |> print(n = Inf)
+
+p4 <- edu_mean_cntry |>
+  ggplot(aes(x = edu4, y = mean_trstplt, colour = country, group = country)) +
+  geom_line(linewidth = 1, position = position_dodge(width = 0.3)) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.15,
+                position = position_dodge(width = 0.3)) +
+  geom_point(size = 2.5, position = position_dodge(width = 0.3)) +
+  scale_colour_manual(values = country_colors) +
+  labs(title = "Mean trust in politicians by education level",
+       x = "Education", y = "Mean trust in politicians (0-10)", colour = "Country") +
+  theme_minimal() +
+  theme(legend.position = "top")
+
+ggsave(here::here("mean_trust_by_education.png"), p4, width = 9, height = 5, bg = "white")
+p4
+```

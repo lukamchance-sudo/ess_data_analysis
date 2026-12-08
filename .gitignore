@@ -1,0 +1,13 @@
+# R / RStudio
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+
+.DS_Store
+
+# raw ESS data
+data/ESS11e04_2/
+*.zip
+
+*_files/
