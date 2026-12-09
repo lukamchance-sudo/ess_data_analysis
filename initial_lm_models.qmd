@@ -1,0 +1,24 @@
+---
+title: "initial_lm_models"
+format: html
+embed-resoures: true
+---
+
+```{r}
+library(ggplot2)
+library(dplyr)
+
+ess_5.1 <- readRDS("~/Downloads/ess_small_5.1.rds")
+
+plot1 <- ggplot(ess_5.1, aes(x = ppltrst, y = trstplt, color = cntry, fill = cntry)) + stat_summary(fun = mean, geom = "point") + geom_smooth(method = "lm") + ylim(0, 10)
+plot1
+
+model1 <- lm(ppltrst ~ trstplt, data = ess_5.1)
+summary(model1)
+
+plot2 <- ggplot(ess_5.1, aes(x = agea, y = trstplt, color = cntry, fill = cntry)) + stat_summary(fun = mean, geom = "point") + geom_smooth(method = "lm")
+plot2
+
+model2 <- lm(formula = agea ~ trstplt * cntry, data = ess_5.1)
+summary(model2)
+```
