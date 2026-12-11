@@ -1,0 +1,45 @@
+---
+title: "initial_lm_models"
+format:
+  html:
+    embed-resources: true
+---
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(emmeans)
+library(broom)
+
+ess_5.1 <- readRDS("/Users/luka/Desktop/ESS_data_analysis/data/ess_small_5.1.rds")
+
+#Political trust by interpersonal trust x country
+model1.1 <- lm(trstplt ~ ppltrst * cntry, data = ess_5.1)
+summary(model1.1)
+
+#Political trust by interpersonal trust within countries
+model1.2 <- ess_5.1 |>
+	group_by(cntry) |> 
+	do(tidy(lm(trstplt ~ ppltrst, data = .)))
+model1.2
+
+#Political trust by interpersonal trust and age x country 
+model2.1 <- lm(formula = trstplt ~ ppltrst + agea * cntry, data = ess_5.1)
+summary(model2.1)
+
+#Political trust by interpersonal trust and age within countries
+model2.2 <- ess_5.1 |>
+	group_by(cntry) |> 
+	do(tidy(lm(trstplt ~ ppltrst + agea, data = .)))
+model2.2
+
+#Political trust by interpersonal trust and age and years of education x country
+model3.1 <- lm(trstplt ~ ppltrst + agea + eduyrs * cntry, data = ess_5.1)
+summary(model3.1)
+#Political trust by interpersonal trust and age and years of education within countries
+model3.2 <- ess_5.1 |>
+	group_by(cntry) |> 
+	do(tidy(lm(trstplt ~ ppltrst + agea + eduyrs, data = .)))
+model3.2
+
+```
