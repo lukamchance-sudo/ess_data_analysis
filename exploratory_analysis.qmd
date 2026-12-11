@@ -1,0 +1,247 @@
+---
+title: "Exploratory analysis: trust in politicians in Hungary, Italy and the Netherlands"
+author: "Riccardo Falcioni"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| echo: false
+
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(knitr)
+
+ess_5.1 <- readRDS("ess_small_5.1.rds")
+ess_5.1 <- ess_5.1 %>%
+  mutate(country = factor(cntry,
+                          levels = c("HU", "IT", "NL"),
+                          labels = c("Hungary", "Italy", "Netherlands")))
+
+country_colours <- c("Hungary" = "#2C7BE5",
+                     "Italy" = "#F37335",
+                     "Netherlands" = "#00B894")
+
+# Helper: mean with 95% confidence interval
+mean_ci <- function(x) {
+  x <- x[!is.na(x)]
+  m <- mean(x)
+  se <- sd(x) / sqrt(length(x))
+  data.frame(mean = m, lower = m - 1.96 * se, upper = m + 1.96 * se, n = length(x))
+}
+```
+
+## Sample and missing data
+
+```{r}
+#| label: sample
+#| echo: false
+
+vars <- c("trstplt", "ppltrst", "agea", "eduyrs")
+
+sample_table <- ess_5.1 %>%
+  count(country, name = "Respondents")
+
+missing_table <- data.frame(
+  Variable = c("Trust in politicians (trstplt)",
+               "Trust in people (ppltrst)",
+               "Age (agea)",
+               "Years of education (eduyrs)"),
+  Missing = colSums(is.na(ess_5.1[, vars])),
+  row.names = NULL
+)
+
+kable(sample_table, caption = "Table 1. Number of respondents per country.")
+kable(missing_table, caption = "Table 2. Number of missing values per variable.")
+```
+
+The sample contains `r nrow(ess_5.1)` respondents: `r sample_table$Respondents[1]` from Hungary, `r sample_table$Respondents[2]` from Italy and `r sample_table$Respondents[3]` from the Netherlands. Missing data are limited: the largest number of missing values is for years of education (`r sum(is.na(ess_5.1$eduyrs))`, `r round(100 * mean(is.na(ess_5.1$eduyrs)), 1)`% of the sample). Because this is small, respondents with missing values are excluded from the analyses (listwise deletion).
+
+## Descriptive statistics per country
+
+```{r}
+#| label: descriptives
+#| echo: false
+
+desc_table <- ess_5.1 %>%
+  group_by(Country = country) %>%
+  summarise(
+    `Trust politicians` = sprintf("%.2f (%.2f)", mean(trstplt, na.rm = TRUE), sd(trstplt, na.rm = TRUE)),
+    `Trust people`      = sprintf("%.2f (%.2f)", mean(ppltrst, na.rm = TRUE), sd(ppltrst, na.rm = TRUE)),
+    `Age`               = sprintf("%.1f (%.1f)", mean(agea, na.rm = TRUE), sd(agea, na.rm = TRUE)),
+    `Years of education` = sprintf("%.1f (%.1f)", mean(eduyrs, na.rm = TRUE), sd(eduyrs, na.rm = TRUE))
+  )
+
+kable(desc_table, caption = "Table 3. Means (standard deviations) per country. Trust is measured on a 0-10 scale.")
+```
+
+Trust in politicians is lowest in Italy and highest in the Netherlands, with Hungary in between. The Dutch respondents also report much higher trust in other people and about three more years of education than respondents in the other two countries. Part of the difference between countries in trust in politicians could therefore be related to differences in education and generalised trust. Age is similar across the three countries.
+
+## Correlations and unusual values
+
+```{r}
+#| label: correlations
+#| echo: false
+
+cor_matrix <- cor(ess_5.1[, vars], use = "complete.obs")
+kable(round(cor_matrix, 2), caption = "Table 4. Pearson correlations between the variables in the model (all countries combined).")
+
+n_edu_high <- sum(ess_5.1$eduyrs > 25, na.rm = TRUE)
+```
+
+Trust in people has the strongest correlation with trust in politicians (r = `r sprintf("%.2f", cor_matrix["ppltrst", "trstplt"])`). Years of education has a weak positive correlation (r = `r sprintf("%.2f", cor_matrix["eduyrs", "trstplt"])`), and age is almost unrelated to trust in politicians when all countries are combined (r = `r sprintf("%.2f", cor_matrix["agea", "trstplt"])`). The predictors are only weakly correlated with each other (largest: age and education, r = `r sprintf("%.2f", cor_matrix["agea", "eduyrs"])`), so multicollinearity is not expected to be a problem.
+
+Years of education contains some implausible values: the maximum is `r max(ess_5.1$eduyrs, na.rm = TRUE)` years, and `r n_edu_high` respondents report more than 25 years. These cases are checked again in the influence diagnostics of the regression models.
+
+## Trust in people and trust in politicians
+
+```{r}
+#| label: fig-trust-people
+#| echo: false
+#| fig-width: 9
+#| fig-height: 5
+#| fig-cap: "Mean trust in politicians (0–10) by generalised trust in people, per country. Dot size shows the number of respondents; shaded bands show 95% confidence intervals."
+
+plot_people <- ess_5.1 %>%
+  filter(!is.na(ppltrst), !is.na(trstplt)) %>%
+  group_by(country, ppltrst) %>%
+  reframe(mean_ci(trstplt))
+
+ggplot(plot_people, aes(x = ppltrst, y = mean, colour = country, fill = country)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.12, colour = NA) +
+  geom_line(linewidth = 1) +
+  geom_point(aes(size = n)) +
+  scale_colour_manual(values = country_colours) +
+  scale_fill_manual(values = country_colours, guide = "none") +
+  scale_size_area(max_size = 6) +
+  scale_x_continuous(breaks = 0:10) +
+  coord_cartesian(ylim = c(0, 10)) +
+  labs(x = "Trust in people (0 = can't be too careful, 10 = most people can be trusted)",
+       y = "Mean trust in politicians (0-10)",
+       colour = "Country", size = "Respondents",
+       title = "Trust in people and trust in politicians") +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+@fig-trust-people shows that in all three countries, people who trust others more also trust politicians more. The relationship is roughly linear: mean trust in politicians rises from about 3 among people with low trust in others to about 5.5 among people scoring 8–9 in the Netherlands and Hungary. This supports the linearity assumption of the regression model. Italy is about one point lower than the other two countries at almost every level, but the slopes look similar, so the effect of trust in people may not differ much between countries. The dips at 0–1 and at 10 are based on few respondents (small dots, wide bands) and should not be interpreted.
+
+## Education
+
+```{r}
+#| label: fig-education
+#| echo: false
+#| fig-width: 9
+#| fig-height: 5
+#| fig-cap: "Mean trust in politicians (0–10) by education level, per country. Error bars show 95% confidence intervals. Note: the y-axis does not start at 0."
+
+ess_5.1 <- ess_5.1 %>%
+  mutate(edu_group = case_when(
+    edulvlb < 300              ~ "Lower secondary or less",
+    edulvlb < 500              ~ "Upper/post-secondary",
+    edulvlb < 700              ~ "Short tertiary/bachelor",
+    edulvlb <= 800             ~ "Master/doctorate"
+  ),
+  edu_group = factor(edu_group, levels = c("Lower secondary or less",
+                                           "Upper/post-secondary",
+                                           "Short tertiary/bachelor",
+                                           "Master/doctorate")))
+
+plot_edu <- ess_5.1 %>%
+  filter(!is.na(edu_group), !is.na(trstplt)) %>%
+  group_by(country, edu_group) %>%
+  reframe(mean_ci(trstplt))
+
+dodge <- position_dodge(width = 0.3)
+
+ggplot(plot_edu, aes(x = edu_group, y = mean, colour = country, group = country)) +
+  geom_line(linewidth = 1.2, position = dodge) +
+  geom_point(size = 3, position = dodge) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.1, position = dodge) +
+  scale_colour_manual(values = country_colours) +
+  labs(x = "Education", y = "Mean trust in politicians (0-10)",
+       colour = "Country", title = "Mean trust in politicians by education level") +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+@fig-education shows that the relationship between education and trust in politicians differs between countries. In the Netherlands, trust rises with education, from about 4.6 among the lowest educated to about 5.4 among people with a master's or doctorate. Italy shows the same pattern at a lower level (about 3.1 to 3.8). In Hungary, trust stays flat at about 4.1 and drops to about 3.6 for the highest level, although this group is small and its confidence interval is very wide. This suggests including an interaction between education and country. Note that the figure uses education categories for readability, while the regression models use years of education.
+
+## Age and generation
+
+```{r}
+#| label: fig-generation
+#| echo: false
+#| fig-width: 9
+#| fig-height: 5
+#| fig-cap: "Mean trust in politicians (0–10) by generation, per country. The dashed line shows all countries combined. Error bars show 95% confidence intervals. Note: the y-axis does not start at 0."
+
+plot_gen <- ess_5.1 %>%
+  filter(!is.na(gen), !is.na(trstplt)) %>%
+  group_by(country, gen) %>%
+  reframe(mean_ci(trstplt))
+
+plot_gen_all <- ess_5.1 %>%
+  filter(!is.na(gen), !is.na(trstplt)) %>%
+  group_by(gen) %>%
+  summarise(mean = mean(trstplt))
+
+ggplot(plot_gen, aes(x = gen, y = mean, colour = country, group = country)) +
+  geom_line(data = plot_gen_all, aes(x = gen, y = mean, group = 1),
+            inherit.aes = FALSE, linetype = "dashed", colour = "grey40", linewidth = 0.8) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.1) +
+  scale_colour_manual(values = country_colours) +
+  labs(x = "Generation", y = "Mean trust in politicians (0-10)",
+       colour = "Country", title = "Mean trust in politicians by generation",
+       subtitle = "Dashed line: all countries together") +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+@fig-generation shows that, when all countries are combined (dashed line), trust in politicians barely differs between generations. This flat line, however, hides opposite trends within countries. In Hungary, trust decreases from about 4.4 in the oldest generation to about 3.7 among Gen Z. In the Netherlands, trust increases from about 4.7 among Boomers to about 5.3 among Gen Z. In Italy, trust stays low and flat across generations. These opposite trends cancel each other out, which explains why age is almost uncorrelated with trust in politicians overall (Table 4). This is a strong argument for including an interaction between age and country in the model. Generations are used here for readability; the regression models use age as a continuous variable.
+
+```{r}
+#| label: fig-generation-categories
+#| echo: false
+#| fig-width: 11
+#| fig-height: 5
+#| fig-cap: "Share of respondents with low (0–3), medium (4–7) and high (8–10) trust in politicians, by generation and country. Labels are shown for shares of 5% or more."
+
+plot_cat <- ess_5.1 %>%
+  filter(!is.na(gen), !is.na(trust_cat)) %>%
+  count(country, gen, trust_cat) %>%
+  group_by(country, gen) %>%
+  mutate(pct = 100 * n / sum(n)) %>%
+  ungroup() %>%
+  mutate(gen = factor(gen, levels = rev(levels(gen))),
+         trust_cat = factor(trust_cat, levels = rev(levels(trust_cat))))
+
+ggplot(plot_cat, aes(x = pct, y = gen, fill = trust_cat)) +
+  geom_col(width = 0.9) +
+  geom_text(aes(label = ifelse(pct >= 5, round(pct), "")),
+            position = position_stack(vjust = 0.5), size = 3.5) +
+  facet_wrap(~country) +
+  scale_fill_manual(values = c("Low (0-3)" = "#E84A4A",
+                               "Medium (4-7)" = "#C8C8C8",
+                               "High (8-10)" = "#2C7BE5"),
+                    breaks = c("Low (0-3)", "Medium (4-7)", "High (8-10)")) +
+  labs(x = "Percentage", y = "Generation", fill = "Trust",
+       title = "Trust in politicians by generation and country") +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+@fig-generation-categories adds information that the means in @fig-generation hide. Although the Netherlands has the highest average trust, very few Dutch respondents report high trust (8–10): most of them are in the medium category, and the share with low trust shrinks in younger generations. In Hungary, the share with low trust grows in younger generations, and Hungary has the largest share of respondents with high trust. In Italy, about half of the respondents in every generation report low trust.
+
+## Summary
+
+The exploratory analysis suggests that (1) trust in people is the strongest predictor of trust in politicians and its relationship is roughly linear; (2) the effects of education and age differ between countries, with opposite age trends in Hungary and the Netherlands; and (3) the predictors are only weakly correlated with each other. These findings support a regression model with trust in politicians as the outcome, trust in people, age and years of education as predictors, and interactions with country.
