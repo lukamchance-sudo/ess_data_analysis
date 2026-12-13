@@ -1,0 +1,61 @@
+---
+title: "Trust in people, trust in politicians and voting"
+author: "Boyd van Leeuwaarde"
+format:
+  html:
+    embed-resources: true
+---
+
+## Setup
+
+```{r}
+#| message: false
+library(dplyr)
+library(ggplot2)
+
+ess_5.1 <- readRDS("ess_small_5.1.rds")
+```
+
+## Clean the vote variable
+
+Keep yes / no / not eligible. Refusals and don't-knows become `NA`, so `lm()` drops them. "yes" is the first level, so voters are the reference group.
+
+```{r}
+ess_5.1 <- ess_5.1 |>
+  mutate(vote_clean = factor(vote_cat, levels = c("yes", "no", "Not eligible")))
+
+table(ess_5.1$vote_clean, useNA = "ifany")
+```
+
+## Model
+
+```{r}
+model3 <- lm(ppltrst ~ trstplt + vote_clean, data = ess_5.1)
+summary(model3)
+```
+
+Does vote improve the model as a whole? Compare with a model without vote, fitted on the same rows:
+
+```{r}
+model1b <- lm(ppltrst ~ trstplt, data = filter(ess_5.1, !is.na(vote_clean)))
+anova(model1b, model3)
+```
+
+## Plot
+
+Dots are the observed mean trust in people for each vote group and trust-in-politicians score. Lines are the predictions from `model3`.
+
+```{r}
+#| warning: false
+pred <- expand.grid(trstplt = 0:10, vote_clean = levels(ess_5.1$vote_clean))
+pred$fit <- predict(model3, newdata = pred)
+
+plot3 <- ggplot(pred, aes(x = trstplt, y = fit, color = vote_clean)) +
+  stat_summary(data = filter(ess_5.1, !is.na(vote_clean)),
+               aes(y = ppltrst), fun = mean, geom = "point", size = 2, alpha = 0.6) +
+  geom_line(linewidth = 1) +
+  scale_x_continuous(breaks = 0:10) +
+  labs(x = "Trust in politicians", y = "Trust in people", color = "Voted?") +
+  theme_minimal()
+plot3
+```
