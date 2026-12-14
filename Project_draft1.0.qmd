@@ -1,0 +1,167 @@
+---
+title: "Linear Regression Models"
+format:
+  html:
+    embed-resources: true
+---
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(car)
+library(tidyr)
+library(broom)
+library(modelsummary)
+
+ess_5.1 <- readRDS("/Users/luka/Desktop/ESS_data_analysis/data/ess_small_5.1.rds")
+```
+# Preparation:
+
+First, prepare the vote variable for implementation into a linear model:
+
+Keep yes / no / not eligible. Refusals and don't-knows become `NA`, so `lm()` drops them. "yes" is the first level, so voters are the reference group.
+```{r}
+ess_5.1 <- ess_5.1 |>
+  mutate(vote_clean = factor(vote_cat, levels = c("yes", "no", "Not eligible")))
+
+table(ess_5.1$vote_clean, useNA = "ifany")
+```
+Because the vote variable has more N/A's than others, we will omit all rows entirely if they have an N/A in the vote column, so as to keep the same amount of observations across all four models.
+``` {r}
+ess_5.1 <- na.omit(ess_5.1[, c("trstplt", "ppltrst", "agea", "eduyrs", "vote_clean", "cntry")])
+```
+# Models:
+
+A series of four models predicting political trust (trstplt) will be made, each one more complex than the last by one added predictor variable. First, political trust is predicted only by interpersonal trust (ppltrst), then, one by one, participant age (agea), the participants years eductaion (eduyrs), and wether the particiapnat voted (vote_clean), will be added in the order. All models include the country of the survey participant (cntry) as a categorical moderator.  
+
+### Interaction Model 1: Political trust by interpersonal trust x country 
+``` {r}
+model1 <- lm(trstplt ~ ppltrst * cntry, data = ess_5.1)
+summary(model1)
+```
+### Interaction Model 2: Political trust by interpersonal trust and age x country
+```{r}
+model2 <- lm(trstplt ~ (ppltrst + agea) * cntry, data = ess_5.1)
+summary(model2)
+```
+### Interaction Model 3: Political trust by interpersonal trust, age, and years of education x country
+```{r}
+model3 <- lm(trstplt ~ (ppltrst + agea + eduyrs) * cntry, data = ess_5.1)
+summary(model3)
+```
+
+### Interaction Model 4: Political trust by interpersonal trust, age, years of education, and vote x country
+
+```{r}
+model4 <- lm(trstplt ~ (ppltrst + agea + eduyrs + vote_clean) * cntry, data = ess_5.1)
+summary(model4)
+```
+
+# Model comparison:
+
+``` {r}
+AIC(model1, model2, model3, model4)
+BIC(model1, model2, model3, model4)
+anova(model1, model2, model3, model4)
+```
+Make the models into a list, and calculate R squared
+``` {r}
+models <- list(model1 = model1, model2 = model2, model3 = model3, model4 = model4)
+sapply(models, function(m) summary(m)$adj.r.squared)
+```
+### Model Summary Table
+``` {r}
+modelsummary(
+  models,
+  output = "markdown",
+  stars = TRUE,
+  coef_rename = c(
+    "(Intercept)" = "Intercept",
+    "ppltrst"     = "Social Trust",
+    "agea"        = "Age",
+    "eduyrs"      = "Education (Years)",
+    "vote_clean"  = "Voted"
+  ),
+  gof_map = c("nobs", "r.squared", "adj.r.squared", "aic", "bic"),
+  title = "Regression Models Predicting Political Trust"
+)
+```
+## Conclusions of model comparison:
+
+Across all tests, Model 4, the most complex was proven to be the best fitting model for explaining political trust. Starting with interpersonal trust as a sole predictor, and sequentially adding age ($F(3,6301)$ = 14.10, $p < .001$), years of education 
+($F(3, 6298)$ = 4.86, $p = .002)$, and finally voting status ($F(6,6292)$ = 29.52, $p < .001$), alongside country interactions reduced reduced residual error at every step. According to the variance table, the jump from Model 3 to Model 4 was the most significant, as it reduced the total amount of error by 896.07 points, the largest reduction in error from model to model. The $p$ values are < .001 for each result, meaning there is a negligible chance that the improvement of Model 4 over others is due to random sampling error. 
+
+Model 4 achieved both the lowest AIC (28155.68) and BIC (28283.93), a significant improvement over Model 3 ($\Delta\text{AIC} = -163.20$), ($\Delta\text{BIC} = -122.70$). However, while AIC improved with each successive model, BIC preferred Model 2 (28394.59) to Model 3 (28406.63), before dropping sharply again with the addition of Vote in Model 4. 
+
+The adjusted R squared values also improve from Model 3 (0.1352454) to Model 4 (0.1581234). Model 4 has the highest value, and it also increases steadily with each successive model. This means that the model explains roughly 15.8% of variation in outcome after adjusting for the predictors, which leaves 84.2% unexplained. Nonetheless, this still provides the best fit model. The jump between Model 2 and Model 3 (($\Delta +0.001537$) is smaller than that between Model 3 and Model 4 ($\Delta +0.022878$). This further demonstrates the significance of adding the vote variable in improving model fit. 
+
+Conclusively, across all tests, the fourth and most complex model is the best fit for the data set. The tests also emphasize the significance of the vote variable in improving the model. 
+
+# Assumptions
+
+### VIF Test
+```{r}
+vif(model4)
+```
+### Residuals vs Fitted Values
+```{r}
+plot(model4, which = 1)
+
+```
+### Plotting for Homoscedasticity
+```{r}
+plot(model4, which = 2)
+```
+### Plotting studentized residuals
+```{r}
+plot(rstudent(model4))
+
+#observations with studentized residuals above 3
+sum(abs(rstudent(model4)) > 3, na.rm = TRUE)
+```
+
+```{r}
+# Plot Cook's distance
+plot(cooks.distance(model4))
+
+# Maximum Cook's distance
+max(cooks.distance(model4))
+
+# Count observations above the 4/n threshold
+sum(cooks.distance(model4) > 4/nobs(model4))
+```
+
+# Model interpretation of the Final Model
+
+As previously stated, the Final Model (Model 4) is as follows: 
+lm(Political trust ~ Interpersonal trust + Age + Years of education + Voting status) * Country of respondent
+or 
+lm(trstplt ~ (ppltrst + agea + eduyrs + vote_clean) * cntry, data = ess_5.1)
+
+
+```{r}
+country_models <- list(
+  "Hungary (HU)"     = lm(trstplt ~ ppltrst + agea + eduyrs + vote_clean, data = subset(ess_5.1, cntry == "HU")),
+  "Italy (IT)"       = lm(trstplt ~ ppltrst + agea + eduyrs + vote_clean, data = subset(ess_5.1, cntry == "IT")),
+  "Netherlands (NL)" = lm(trstplt ~ ppltrst + agea + eduyrs + vote_clean, data = subset(ess_5.1, cntry == "NL"))
+)
+
+modelsummary(
+  country_models,
+  stars = TRUE,
+  coef_rename = c(
+    "(Intercept)"            = "Intercept",
+    "ppltrst"                = "Social Trust (0–10)",
+    "agea"                   = "Age (Years)",
+    "eduyrs"                 = "Education (Years)",
+    "vote_cleanno"           = "Did Not Vote (vs. Voted)",
+    "vote_cleanNot eligible" = "Not Eligible (vs. Voted)"
+  ),
+  gof_map = c("nobs", "r.squared", "adj.r.squared"),
+  title = "Table 2: Determinants of Political Trust by Country"
+)
+
+```
+
+
+
