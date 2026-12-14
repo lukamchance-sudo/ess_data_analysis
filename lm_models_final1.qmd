@@ -1,0 +1,85 @@
+---
+title: "Linear Regression Models"
+format:
+  html:
+    embed-resources: true
+---
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(broom)
+library(modelsummary)
+
+ess_5.1 <- readRDS("/Users/luka/Desktop/ESS_data_analysis/data/ess_small_5.1.rds")
+```
+Preparation:
+
+First, prepare the vote variable for implementation into a linear model:
+
+Keep yes / no / not eligible. Refusals and don't-knows become `NA`, so `lm()` drops them. "yes" is the first level, so voters are the reference group.
+```{r}
+ess_5.1 <- ess_5.1 |>
+  mutate(vote_clean = factor(vote_cat, levels = c("yes", "no", "Not eligible")))
+
+table(ess_5.1$vote_clean, useNA = "ifany")
+```
+Because the vote variable has more N/A's than others, we will omit all rows entirely if they have an N/A in the vote column, so as to keep the same amount of observations across all four models.
+``` {r}
+ess_5.1 <- na.omit(ess_5.1[, c("trstplt", "ppltrst", "agea", "eduyrs", "vote_clean", "cntry")])
+```
+Models:
+
+Interaction Model 1: Political trust by interpersonal trust x country 
+``` {r}
+model1 <- lm(trstplt ~ ppltrst * cntry, data = ess_5.1)
+summary(model1)
+```
+Interaction Model 2: Political trust by interpersonal trust and age x country
+```{r}
+model2 <- lm(trstplt ~ (ppltrst + agea) * cntry, data = ess_5.1)
+summary(model2)
+```
+Interaction Model 3: Political trust by interpersonal trust, age, and years of education x country
+```{r}
+model3 <- lm(trstplt ~ (ppltrst + agea + eduyrs) * cntry, data = ess_5.1)
+summary(model3)
+```
+
+Interaction Model 4: Political trust by interpersonal trust, age, years of education, and vote x country
+
+```{r}
+model4 <- lm(trstplt ~ (ppltrst + agea + eduyrs + vote_clean) * cntry, data = ess_5.1)
+summary(model4)
+```
+
+Model comparison:
+
+``` {r}
+AIC(model1, model2, model3, model4)
+BIC(model1, model2, model3, model4)
+anova(model1, model2, model3, model4)
+```
+Make the models into a list, and calculate R squared
+``` {r}
+models <- list(model1 = model1, model2 = model2, model3 = model3, model4 = model4)
+sapply(models, function(m) summary(m)$adj.r.squared)
+```
+
+``` {r}
+modelsummary(
+  models,
+  output = "markdown",
+  stars = TRUE,
+  coef_rename = c(
+    "(Intercept)" = "Intercept",
+    "ppltrst"     = "Social Trust",
+    "agea"        = "Age",
+    "eduyrs"      = "Education (Years)",
+    "vote_clean"  = "Voted"
+  ),
+  gof_map = c("nobs", "r.squared", "adj.r.squared", "aic", "bic"),
+  title = "Table 1: Nested OLS Regression Models Predicting Political Trust"
+)
+```
+Conclusions in
